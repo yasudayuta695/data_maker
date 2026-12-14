@@ -1,0 +1,7 @@
+anthropic
+pillow
+pillow-heif
+python-dotenv
+fastapi
+uvicorn
+python-multipart

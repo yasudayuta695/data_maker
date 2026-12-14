@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>メモを表に</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f6f8fa;
+    --sheet: #ffffff;
+    --grid: #dbe3ec;
+    --grid-strong: #b9c7d6;
+    --ink: #1e2b3c;
+    --muted: #5f6e82;
+    --marker: #ffe45c;
+    --marker-soft: #fff4b8;
+    --ok: #2e7d5a;
+    --error: #b8432f;
+    --hand: "Klee One", "Hiragino Mincho ProN", serif;
+    --ui: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--ui);
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 48px 24px 140px; }
+
+  header h1 {
+    font-family: var(--hand);
+    font-weight: 600;
+    font-size: clamp(40px, 7vw, 64px);
+    line-height: 1.15;
+    margin: 0 0 12px;
+    letter-spacing: 0.02em;
+  }
+  header p { margin: 0; color: var(--muted); max-width: 36em; }
+
+  /* 方眼紙のドロップ領域：このページで一番目立たせる場所 */
+  .drop {
+    display: block;
+    margin-top: 36px;
+    padding: 56px 28px;
+    border: 2px dashed var(--grid-strong);
+    border-radius: 6px;
+    background-color: var(--sheet);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    background-position: -1px -1px;
+    cursor: pointer;
+    text-align: center;
+    transition: border-color .15s, background-color .15s;
+  }
+  .drop:hover, .drop.is-over { border-color: var(--ink); }
+  .drop.is-over { background-color: var(--marker-soft); }
+  .drop:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .drop strong {
+    display: inline-block;
+    font-family: var(--hand);
+    font-weight: 600;
+    font-size: clamp(22px, 4vw, 30px);
+    background: linear-gradient(transparent 58%, var(--marker) 58%);
+    padding: 0 6px;
+  }
+  .drop span { display: block; margin-top: 10px; color: var(--muted); font-size: 14px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+  .options { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+  .options label { font-weight: 500; }
+  .options input {
+    flex: 1 1 260px;
+    max-width: 420px;
+    font: inherit;
+    padding: 8px 12px;
+    border: 1px solid var(--grid-strong);
+    border-radius: 4px;
+    background: var(--sheet);
+    color: var(--ink);
+  }
+  .options small { color: var(--muted); flex-basis: 100%; }
+
+  #list { margin-top: 40px; display: grid; gap: 28px; }
+
+  .card {
+    background: var(--sheet);
+    border: 1px solid var(--grid);
+    border-radius: 6px;
+  }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--grid);
+  }
+  .card-head h2 { font-size: 16px; font-weight: 600; margin: 0; word-break: break-all; }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.is-done { color: var(--ok); }
+  .status.is-error { color: var(--error); }
+  .status.is-reading::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+    border-radius: 50%; background: var(--ink); animation: pulse 1s infinite alternate;
+  }
+  @keyframes pulse { from { opacity: .2; } to { opacity: 1; } }
+  .card-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .card-body { display: grid; grid-template-columns: 260px 1fr; gap: 24px; padding: 20px; }
+  figure { margin: 0; }
+  figure button { all: unset; cursor: zoom-in; display: block; border-radius: 4px; }
+  figure button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  figure img { width: 100%; border-radius: 4px; border: 1px solid var(--grid); display: block; }
+  figure .no-preview {
+    padding: 32px 12px; text-align: center; color: var(--muted); font-size: 13px;
+    border: 1px dashed var(--grid-strong); border-radius: 4px;
+  }
+
+  .result { min-width: 0; }
+  .notes {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    background: var(--marker-soft);
+    border-left: 4px solid var(--marker);
+    font-size: 14px;
+  }
+  .notes b { font-weight: 600; }
+  .error-text { color: var(--error); margin: 0 0 12px; }
+  .placeholder { color: var(--muted); margin: 0; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--grid-strong); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; min-width: 420px; }
+  th, td { border: 1px solid var(--grid); padding: 0; }
+  tr > :first-child { border-left: 0; }
+  tr > :last-child { border-right: 0; }
+  thead tr:first-child > * { border-top: 0; }
+  tbody tr:last-child > * { border-bottom: 0; }
+  th { background: #eef2f6; }
+  td input, th input {
+    width: 100%; min-width: 90px;
+    font: inherit; color: inherit;
+    border: 0; background: transparent;
+    padding: 7px 10px;
+  }
+  th input { font-weight: 600; }
+  td input:focus, th input:focus { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--marker-soft); }
+  .col-tools, .row-tools { width: 1%; white-space: nowrap; text-align: center; }
+  .icon-btn {
+    font: inherit; font-size: 13px; color: var(--muted);
+    background: none; border: 0; padding: 6px 10px; cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--error); }
+  .icon-btn:focus-visible { outline: 2px solid var(--ink); }
+  .table-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+  .btn {
+    font: inherit; font-size: 14px; font-weight: 500;
+    padding: 7px 14px; border-radius: 4px; cursor: pointer;
+    border: 1px solid var(--grid-strong); background: var(--sheet); color: var(--ink);
+  }
+  .btn:hover { border-color: var(--ink); }
+  .btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary:hover { background: #2d3f57; }
+  .btn.quiet { border-color: transparent; color: var(--muted); }
+  .btn.quiet:hover { color: var(--error); border-color: transparent; }
+
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: rgba(255,255,255,.96);
+    border-top: 1px solid var(--grid-strong);
+    backdrop-filter: blur(6px);
+  }
+  .bar-inner {
+    max-width: 1120px; margin: 0 auto; padding: 12px 24px;
+    display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center;
+  }
+  .bar-count { color: var(--muted); font-size: 14px; margin-right: auto; }
+  .bar label { font-size: 14px; }
+  .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--grid-strong); border-radius: 4px; background: var(--sheet); color: var(--ink); }
+
+  dialog { border: 0; padding: 0; background: transparent; max-width: 94vw; max-height: 94vh; }
+  dialog::backdrop { background: rgba(30, 43, 60, .75); }
+  dialog img { max-width: 94vw; max-height: 88vh; display: block; border-radius: 4px; }
+  dialog form { text-align: right; margin-top: 8px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 4px;
+    font-size: 14px; max-width: calc(100vw - 32px);
+  }
+
+  @media (max-width: 720px) {
+    .wrap { padding: 32px 16px 180px; }
+    .card-body { grid-template-columns: 1fr; padding: 16px; }
+    figure img { max-height: 320px; object-fit: contain; background: var(--paper); }
+    .card-head { padding: 12px 16px; }
+    .card-actions { margin-left: 0; width: 100%; }
+    .bar-inner { padding: 12px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>メモを、表に。</h1>
+    <p>手書きのメモを撮った写真から、CSVを作ります。読み取った表はその場で直してからダウンロードできます。</p>
+  </header>
+
+  <label class="drop" id="drop">
+    <strong>写真をここにドロップ</strong>
+    <span>またはクリックして選ぶ（JPEG・PNG・HEIC、何枚でも）</span>
+    <input type="file" id="file" accept="image/*,.heic,.heif" multiple>
+  </label>
+
+  <div class="options">
+    <label for="columns">列名を指定する</label>
+    <input id="columns" placeholder="例：日付,品名,金額">
+    <small>空欄のままなら、メモごとに内容に合った列を自動で決めます。指定は、このあと追加する写真から使われます。</small>
+  </div>
+
+  <section id="list" aria-live="polite"></section>
+</div>
+
+<div class="bar" id="bar" hidden>
+  <div class="bar-inner">
+    <span class="bar-count" id="count"></span>
+    <label>文字コード
+      <select id="encoding">
+        <option value="utf-8-sig">UTF-8（Excelで開ける）</option>
+        <option value="cp932">Shift_JIS</option>
+      </select>
+    </label>
+    <button class="btn primary" id="download-all" type="button">すべてを1つのCSVにまとめる</button>
+  </div>
+</div>
+
+<dialog id="zoom">
+  <img alt="">
+  <form method="dialog"><button class="btn">閉じる</button></form>
+</dialog>
+
+<script>
+(() => {
+  const CONCURRENCY = 2;               // 同時に読み取る枚数
+  const items = [];                    // {id, file, url, status, columns, rows, notes, error, fixed}
+  let nextId = 1;
+  let running = 0;
+
+  const $ = (s) => document.querySelector(s);
+  const list = $("#list");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const find = (id) => items.find((it) => it.id === Number(id));
+  const stem = (name) => name.replace(/\.[^.]+$/, "");
+
+  // ---------- 写真の追加 ----------
+  function addFiles(files) {
+    const fixed = $("#columns").value.split(",").map((s) => s.trim()).filter(Boolean);
+    for (const file of files) {
+      if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) {
+        toast(`${file.name} は画像ではないため追加しませんでした`);
+        continue;
+      }
+      items.push({ id: nextId++, file, url: URL.createObjectURL(file), status: "waiting",
+                   columns: [], rows: [], notes: "", error: "", fixed });
+      list.insertAdjacentHTML("beforeend", cardShell(items[items.length - 1]));
+      renderCard(items[items.length - 1]);
+    }
+    updateBar();
+    pump();
+  }
+
+  const drop = $("#drop");
+  $("#file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("is-over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
+  drop.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+
+  // ---------- 読み取り（同時に CONCURRENCY 枚まで） ----------
+  function pump() {
+    while (running < CONCURRENCY) {
+      const next = items.find((it) => it.status === "waiting");
+      if (!next) return;
+      running++;
+      readItem(next).finally(() => { running--; pump(); });
+    }
+  }
+
+  async function readItem(item) {
+    item.status = "reading"; item.error = "";
+    renderCard(item);
+    const form = new FormData();
+    form.append("file", item.file);
+    form.append("columns", item.fixed.join(","));
+    try {
+      const res = await fetch("/api/extract", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `サーバーエラー（${res.status}）`);
+      if (!items.includes(item)) return;  // 読み取り中に削除された
+      Object.assign(item, { status: "done", columns: data.columns, rows: data.rows, notes: data.notes });
+    } catch (err) {
+      item.status = "error";
+      item.error = err.message === "Failed to fetch" ? "サーバーに接続できません。uvicorn が起動しているか確認してください。" : err.message;
+    }
+    renderCard(item);
+    updateBar();
+  }
+
+  // ---------- 表示 ----------
+  function cardShell(item) {
+    return `<article class="card" data-id="${item.id}">
+      <div class="card-head">
+        <h2>${esc(item.file.name)}</h2>
+        <span class="status"></span>
+        <div class="card-actions"></div>
+      </div>
+      <div class="card-body">
+        <figure>
+          <button type="button" data-act="zoom" aria-label="${esc(item.file.name)} を拡大">
+            <img src="${item.url}" alt="${esc(item.file.name)} のメモ">
+          </button>
+        </figure>
+        <div class="result"></div>
+      </div>
+    </article>`;
+  }
+
+  function renderCard(item) {
+    const card = list.querySelector(`[data-id="${item.id}"]`);
+    if (!card) return;
+    const status = card.querySelector(".status");
+    const labels = { waiting: "順番待ち", reading: "読み取り中", done: `${item.rows.length} 行`, error: "読み取れませんでした" };
+    status.textContent = labels[item.status];
+    status.className = `status is-${item.status}`;
+
+    const done = item.status === "done";
+    card.querySelector(".card-actions").innerHTML = `
+      ${done ? `<button class="btn" type="button" data-act="download">CSVをダウンロード</button>` : ""}
+      ${done || item.status === "error" ? `<button class="btn" type="button" data-act="retry">読み取り直す</button>` : ""}
+      <button class="btn quiet" type="button" data-act="remove">削除</button>`;
+
+    const result = card.querySelector(".result");
+    if (item.status === "error") {
+      result.innerHTML = `<p class="error-text">${esc(item.error)}</p>`;
+    } else if (!done) {
+      result.innerHTML = `<p class="placeholder">${item.status === "reading" ? "メモを読み取っています。10秒ほどかかります。" : "前の写真の読み取りが終わるのを待っています。"}</p>`;
+    } else {
+      result.innerHTML = `
+        ${item.notes ? `<p class="notes"><b>確認してほしい点：</b>${esc(item.notes)}</p>` : ""}
+        <div class="table-wrap"><table>
+          <thead><tr>
+            ${item.columns.map((c, ci) => `<th><input aria-label="列名 ${ci + 1}" data-col="${ci}" data-head value="${esc(c)}"></th>`).join("")}
+            <th class="col-tools"></th>
+          </tr></thead>
+          <tbody>
+            ${item.rows.map((row, ri) => `<tr>
+              ${item.columns.map((_, ci) => `<td><input aria-label="${ri + 1}行目 ${esc(item.columns[ci])}" data-row="${ri}" data-col="${ci}" value="${esc(row[ci])}"></td>`).join("")}
+              <td class="row-tools"><button class="icon-btn" type="button" data-act="del-row" data-row="${ri}" aria-label="${ri + 1}行目を削除">行を削除</button></td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>
+        <div class="table-actions">
+          <button class="btn" type="button" data-act="add-row">行を追加</button>
+          <button class="btn" type="button" data-act="add-col">列を追加</button>
+          ${item.columns.length > 1 ? `<button class="btn quiet" type="button" data-act="del-col">最後の列を削除</button>` : ""}
+        </div>`;
+    }
+    const img = card.querySelector("figure img");
+    img.onerror = () => {
+      card.querySelector("figure").innerHTML = `<div class="no-preview">このブラウザでは写真を表示できません（HEICなど）。読み取りはできます。</div>`;
+    };
+  }
+
+  function updateBar() {
+    const done = items.filter((it) => it.status === "done").length;
+    const busy = items.filter((it) => it.status === "waiting" || it.status === "reading").length;
+    $("#bar").hidden = items.length === 0;
+    $("#count").textContent = `${items.length}枚中 ${done}枚 読み取り済み` + (busy ? `（残り ${busy}枚）` : "");
+    $("#download-all").disabled = done === 0;
+  }
+
+  // ---------- 表の編集（入力のたびに再描画せず、データだけ更新する） ----------
+  list.addEventListener("input", (e) => {
+    const input = e.target;
+    const item = find(input.closest(".card")?.dataset.id);
+    if (!item || input.dataset.col === undefined) return;
+    const ci = Number(input.dataset.col);
+    if (input.hasAttribute("data-head")) item.columns[ci] = input.value;
+    else item.rows[Number(input.dataset.row)][ci] = input.value;
+  });
+
+  list.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const card = btn.closest(".card");
+    const item = find(card.dataset.id);
+    const act = btn.dataset.act;
+
+    if (act === "zoom") {
+      const dlg = $("#zoom");
+      dlg.querySelector("img").src = item.url;
+      dlg.querySelector("img").alt = `${item.file.name} の拡大`;
+      dlg.showModal();
+      return;
+    }
+    if (act === "remove") {
+      items.splice(items.indexOf(item), 1);
+      URL.revokeObjectURL(item.url);
+      card.remove();
+      updateBar();
+      return;
+    }
+    if (act === "retry") {
+      item.fixed = $("#columns").value.split(",").map((s) => s.trim()).filter(Boolean);
+      item.status = "waiting";
+      renderCard(item); updateBar(); pump();
+      return;
+    }
+    if (act === "download") { downloadCsv(item.columns, item.rows, `${stem(item.file.name)}.csv`); return; }
+    if (act === "add-row") { item.rows.push(item.columns.map(() => "")); }
+    if (act === "del-row") { item.rows.splice(Number(btn.dataset.row), 1); }
+    if (act === "add-col") { item.columns.push(`列${item.columns.length + 1}`); item.rows.forEach((r) => r.push("")); }
+    if (act === "del-col") { item.columns.pop(); item.rows.forEach((r) => r.length = item.columns.length); }
+    renderCard(item);
+    if (act === "add-row") card.querySelector("tbody tr:last-child input")?.focus();
+  });
+
+  $("#zoom").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+  // ---------- CSV のダウンロード ----------
+  $("#download-all").addEventListener("click", () => {
+    // 列名が違うメモも1つにまとめられるよう、全メモの列名を合わせた表にする
+    const done = items.filter((it) => it.status === "done");
+    const columns = [];
+    done.forEach((it) => it.columns.forEach((c) => { if (!columns.includes(c)) columns.push(c); }));
+    const rows = [];
+    done.forEach((it) => it.rows.forEach((r) => {
+      rows.push([it.file.name, ...columns.map((c) => { const i = it.columns.indexOf(c); return i >= 0 ? (r[i] ?? "") : ""; })]);
+    }));
+    downloadCsv(["ファイル名", ...columns], rows, "メモまとめ.csv");
+  });
+
+  async function downloadCsv(columns, rows, filename) {
+    try {
+      const res = await fetch("/api/csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columns, rows, encoding: $("#encoding").value }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `サーバーエラー（${res.status}）`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast(`${filename} をダウンロードしました`);
+    } catch (err) {
+      toast(`ダウンロードできませんでした：${err.message}`);
+    }
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    let el = $(".toast");
+    if (!el) { el = Object.assign(document.createElement("div"), { className: "toast", role: "status" }); document.body.append(el); }
+    el.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.remove(), 3000);
+  }
+})();
+</script>
+</body>
+</html>
