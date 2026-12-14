@@ -8,10 +8,10 @@ from fastapi.responses import FileResponse, Response
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel
 
-from memo_to_csv import extract, normalize_rows  # .env の読み込みと HEIC 対応もここで行われる
+from memo_to_csv import RECEIPT_COLUMNS, check_receipts, extract, normalize_rows  # .env の読み込みと HEIC 対応もここで行われる
 
 BASE_DIR = Path(__file__).parent
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 1枚 20MB まで
+MAX_UPLOAD_BYTES = 30 * 1024 * 1024  # 1ファイル 30MB まで（PDF を考慮）
 ENCODINGS = {"utf-8-sig": "utf-8", "cp932": "shift_jis"}
 
 app = FastAPI(title="メモ→CSV")
@@ -24,28 +24,34 @@ def index() -> FileResponse:
 
 
 @app.post("/api/extract")
-def api_extract(file: UploadFile = File(...), columns: str = Form("")) -> dict:
-    """画像を1枚受け取り、表データ（列・行・注意点）を返す"""
+def api_extract(file: UploadFile = File(...), columns: str = Form(""), mode: str = Form("memo")) -> dict:
+    """画像か PDF を1つ受け取り、表データ（列・行・注意点・要確認）を返す"""
+    if mode not in ("memo", "receipt"):
+        raise HTTPException(400, "mode は memo か receipt を指定してください。")
     data = file.file.read()
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "画像が大きすぎます。20MB以下の画像を選んでください。")
+        raise HTTPException(413, "ファイルが大きすぎます。30MB以下のファイルを選んでください。")
 
-    fixed = [c.strip() for c in columns.split(",") if c.strip()] or None
+    if mode == "receipt":
+        fixed = RECEIPT_COLUMNS
+    else:
+        fixed = [c.strip() for c in columns.split(",") if c.strip()] or None
     try:
-        # extract は Path を想定しているが、Pillow はメモリ上のデータも開けるのでそのまま渡す
-        result = extract(client, io.BytesIO(data), fixed)
+        result = extract(client, io.BytesIO(data), fixed, mode)
     except UnidentifiedImageError:
-        raise HTTPException(400, "画像として開けませんでした。JPEG・PNG・HEIC の写真を選んでください。")
+        raise HTTPException(400, "ファイルを開けませんでした。JPEG・PNG・HEIC の写真か PDF を選んでください。")
     except anthropic.APIError as e:
         raise HTTPException(502, f"読み取りサービスでエラーが起きました: {e}")
     except RuntimeError as e:
         raise HTTPException(502, str(e))
 
     cols = fixed or result.get("columns") or ["内容"]
+    rows = normalize_rows(result, cols)
     return {
         "columns": cols,
-        "rows": normalize_rows(result, cols),
+        "rows": rows,
         "notes": result.get("notes", ""),
+        "warnings": check_receipts(rows) if mode == "receipt" else [],
     }
 
 

@@ -23,6 +23,7 @@
     --ui: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
@@ -89,6 +90,28 @@
   }
   .options small { color: var(--muted); flex-basis: 100%; }
 
+  .mode { margin: 32px 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .mode legend { font-weight: 500; margin-bottom: 8px; padding: 0; }
+  .mode label {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 16px; border: 1px solid var(--grid-strong); border-radius: 999px;
+    background: var(--sheet); cursor: pointer;
+  }
+  .mode label:has(input:checked) { border-color: var(--ink); background: var(--ink); color: #fff; }
+  .mode input { accent-color: var(--marker); margin: 0; }
+  .mode label:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .drop { margin-top: 16px; }
+  .options-note { margin: 20px 0 0; color: var(--muted); max-width: 44em; }
+
+  .warnings {
+    margin: 0 0 16px; padding: 10px 14px 10px 32px;
+    border-left: 4px solid var(--error); background: #fbeeeb; font-size: 14px;
+  }
+  .warnings b { display: block; margin-left: -18px; font-weight: 600; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--grid-strong); color: var(--muted); }
+  figure iframe { width: 100%; height: 360px; border: 1px solid var(--grid); border-radius: 4px; background: #fff; }
+  figure .pdf-open { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--ink); }
+
   #list { margin-top: 40px; display: grid; gap: 28px; }
 
   .card {
@@ -143,7 +166,7 @@
   tbody tr:last-child > * { border-bottom: 0; }
   th { background: #eef2f6; }
   td input, th input {
-    width: 100%; min-width: 90px;
+    width: 100%; min-width: 8.5em;
     font: inherit; color: inherit;
     border: 0; background: transparent;
     padding: 7px 10px;
@@ -214,20 +237,27 @@
 <div class="wrap">
   <header>
     <h1>メモを、表に。</h1>
-    <p>手書きのメモを撮った写真から、CSVを作ります。読み取った表はその場で直してからダウンロードできます。</p>
+    <p>手書きのメモやレシートの写真、PDFから、CSVを作ります。読み取った表はその場で直してからダウンロードできます。</p>
   </header>
 
+  <fieldset class="mode">
+    <legend>読み取るもの</legend>
+    <label><input type="radio" name="mode" value="memo" checked> メモ書き</label>
+    <label><input type="radio" name="mode" value="receipt"> レシート・領収書</label>
+  </fieldset>
+
   <label class="drop" id="drop">
-    <strong>写真をここにドロップ</strong>
-    <span>またはクリックして選ぶ（JPEG・PNG・HEIC、何枚でも）</span>
-    <input type="file" id="file" accept="image/*,.heic,.heif" multiple>
+    <strong>写真かPDFをここにドロップ</strong>
+    <span>またはクリックして選ぶ（JPEG・PNG・HEIC・PDF、いくつでも）</span>
+    <input type="file" id="file" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple>
   </label>
 
-  <div class="options">
+  <div class="options" id="memo-options">
     <label for="columns">列名を指定する</label>
     <input id="columns" placeholder="例：日付,品名,金額">
-    <small>空欄のままなら、メモごとに内容に合った列を自動で決めます。指定は、このあと追加する写真から使われます。</small>
+    <small>空欄のままなら、メモごとに内容に合った列を自動で決めます。指定は、このあと追加するファイルから使われます。</small>
   </div>
+  <p class="options-note" id="receipt-options" hidden>レシート1枚を1行にして、日付・店名・合計金額・税率ごとの金額・登録番号・支払方法を読み取ります。PDFに複数のレシートがあれば、それぞれ1行になります。</p>
 
   <section id="list" aria-live="polite"></section>
 </div>
@@ -263,16 +293,27 @@
   const find = (id) => items.find((it) => it.id === Number(id));
   const stem = (name) => name.replace(/\.[^.]+$/, "");
 
-  // ---------- 写真の追加 ----------
+  // ---------- モードの切り替え ----------
+  const currentMode = () => document.querySelector('input[name="mode"]:checked').value;
+  const currentFixed = () => currentMode() === "memo"
+    ? $("#columns").value.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => {
+    $("#memo-options").hidden = currentMode() !== "memo";
+    $("#receipt-options").hidden = currentMode() !== "receipt";
+  }));
+
+  // ---------- ファイルの追加 ----------
+  const isPdfFile = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
   function addFiles(files) {
-    const fixed = $("#columns").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const fixed = currentFixed();
+    const mode = currentMode();
     for (const file of files) {
-      if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) {
-        toast(`${file.name} は画像ではないため追加しませんでした`);
+      if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name) && !isPdfFile(file)) {
+        toast(`${file.name} は画像でもPDFでもないため追加しませんでした`);
         continue;
       }
-      items.push({ id: nextId++, file, url: URL.createObjectURL(file), status: "waiting",
-                   columns: [], rows: [], notes: "", error: "", fixed });
+      items.push({ id: nextId++, file, url: URL.createObjectURL(file), status: "waiting", isPdf: isPdfFile(file),
+                   columns: [], rows: [], notes: "", warnings: [], error: "", fixed, mode });
       list.insertAdjacentHTML("beforeend", cardShell(items[items.length - 1]));
       renderCard(items[items.length - 1]);
     }
@@ -302,12 +343,13 @@
     const form = new FormData();
     form.append("file", item.file);
     form.append("columns", item.fixed.join(","));
+    form.append("mode", item.mode);
     try {
       const res = await fetch("/api/extract", { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `サーバーエラー（${res.status}）`);
       if (!items.includes(item)) return;  // 読み取り中に削除された
-      Object.assign(item, { status: "done", columns: data.columns, rows: data.rows, notes: data.notes });
+      Object.assign(item, { status: "done", columns: data.columns, rows: data.rows, notes: data.notes, warnings: data.warnings || [] });
     } catch (err) {
       item.status = "error";
       item.error = err.message === "Failed to fetch" ? "サーバーに接続できません。uvicorn が起動しているか確認してください。" : err.message;
@@ -321,14 +363,17 @@
     return `<article class="card" data-id="${item.id}">
       <div class="card-head">
         <h2>${esc(item.file.name)}</h2>
+        <span class="tag">${item.mode === "receipt" ? "レシート" : "メモ"}</span>
         <span class="status"></span>
         <div class="card-actions"></div>
       </div>
       <div class="card-body">
-        <figure>
-          <button type="button" data-act="zoom" aria-label="${esc(item.file.name)} を拡大">
-            <img src="${item.url}" alt="${esc(item.file.name)} のメモ">
-          </button>
+        <figure>${item.isPdf
+          ? `<iframe src="${item.url}" title="${esc(item.file.name)} のプレビュー"></iframe>
+             <a class="pdf-open" href="${item.url}" target="_blank" rel="noopener">PDFを別のタブで開く</a>`
+          : `<button type="button" data-act="zoom" aria-label="${esc(item.file.name)} を拡大">
+               <img src="${item.url}" alt="${esc(item.file.name)} の写真">
+             </button>`}
         </figure>
         <div class="result"></div>
       </div>
@@ -356,6 +401,7 @@
       result.innerHTML = `<p class="placeholder">${item.status === "reading" ? "メモを読み取っています。10秒ほどかかります。" : "前の写真の読み取りが終わるのを待っています。"}</p>`;
     } else {
       result.innerHTML = `
+        ${item.warnings.length ? `<ul class="warnings"><b>数字や番号を確認してください（読み取り直後のチェック結果です）</b>${item.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
         ${item.notes ? `<p class="notes"><b>確認してほしい点：</b>${esc(item.notes)}</p>` : ""}
         <div class="table-wrap"><table>
           <thead><tr>
@@ -376,7 +422,7 @@
         </div>`;
     }
     const img = card.querySelector("figure img");
-    img.onerror = () => {
+    if (img) img.onerror = () => {
       card.querySelector("figure").innerHTML = `<div class="no-preview">このブラウザでは写真を表示できません（HEICなど）。読み取りはできます。</div>`;
     };
   }
@@ -421,7 +467,9 @@
       return;
     }
     if (act === "retry") {
-      item.fixed = $("#columns").value.split(",").map((s) => s.trim()).filter(Boolean);
+      item.fixed = currentFixed();
+      item.mode = currentMode();
+      card.querySelector(".tag").textContent = item.mode === "receipt" ? "レシート" : "メモ";
       item.status = "waiting";
       renderCard(item); updateBar(); pump();
       return;
